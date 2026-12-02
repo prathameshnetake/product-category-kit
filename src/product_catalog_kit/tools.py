@@ -82,6 +82,7 @@ async def search_products(query: str, runtime: ToolRuntime):
             runtime,
             {"status": "auto_selected", "product": chosen},
             selected_product=chosen,
+            selectable_ids=[chosen["id"]],
         )
 
     options = [short_row(row) for row in hits]
@@ -107,6 +108,7 @@ async def search_products(query: str, runtime: ToolRuntime):
             "message": "Call get_product_details with this id.",
         },
         selected_product=picked,
+        selectable_ids=[picked["id"]],
     )
 
 
@@ -138,7 +140,7 @@ def add_to_shortlist(
     state: Annotated[dict, InjectedState],
     runtime: ToolRuntime,
 ):
-    """Add the selected product to the shortlist. Quantity must be at least 1."""
+    """Add a product search has selected. Quantity must be at least 1."""
     if quantity < 1:
         return {
             "status": "error",
@@ -146,10 +148,13 @@ def add_to_shortlist(
         }
 
     selected = state.get("selected_product") or {}
-    if selected.get("id") != product_id:
+    allowed = set(state.get("selectable_ids") or [])
+    if selected.get("id"):
+        allowed.add(selected["id"])
+    if product_id not in allowed:
         return {
             "status": "error",
-            "message": "Search for the product first. I can only add the one that was selected.",
+            "message": "Search for the product first. I can only add a product that was selected.",
         }
 
     try:
