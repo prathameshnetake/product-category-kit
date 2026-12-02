@@ -113,7 +113,7 @@ def assistant_reply(messages) -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print("inside")
-    client = QdrantClient(url="http://localhost:6333")
+    client = QdrantClient(":memory:")
     embeddings = GoogleGenerativeAIEmbeddings(
         model="gemini-embedding-2-preview", output_dimensionality=768
     )
@@ -181,19 +181,19 @@ async def lifespan(app: FastAPI):
 
     # insert into db
 
-    # client.upsert(
-    #     collection_name=collection_name,
-    #     update_mode=models.UpdateMode.INSERT_ONLY,
-    #     points=[
-    #         models.PointStruct(
-    #             id=uuid5(NAMESPACE_DNS, d.id),
-    #             vector={"dense": embeddings.embed_query(d.search_text)},
-    #             payload=d.model_dump(warnings="none"),
-    #         )
-    #         for d in products_with_meta
-    #     ],
-    #     wait=True,
-    # )
+    client.upsert(
+        collection_name=collection_name,
+        update_mode=models.UpdateMode.INSERT_ONLY,
+        points=[
+            models.PointStruct(
+                id=uuid5(NAMESPACE_DNS, d.id),
+                vector={"dense": embeddings.embed_query(d.search_text)},
+                payload=d.model_dump(warnings="none"),
+            )
+            for d in products_with_meta
+        ],
+        wait=True,
+    )
 
     try:
         yield
@@ -236,7 +236,9 @@ async def chat(body: ChatRequest, agent=Depends(get_agent)):
         question = "Which product did you mean?"
         options = None
         if isinstance(payload, dict):
-            question = str(payload.get("question") or payload.get("message") or question)
+            question = str(
+                payload.get("question") or payload.get("message") or question
+            )
             options = payload.get("options")
         elif payload:
             question = str(payload)
