@@ -1,0 +1,29 @@
+[project]
+name = "product-catalog-kit"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Prathamesh", email = "prathamesh.netake@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "dotenv>=0.9.9",
+    "fastapi[standard]>=0.165.0",
+    "langchain==1.0.4",
+    "langchain-google-genai>=4.5.3",
+    "langgraph==1.0.3",
+    "langgraph-prebuilt==1.0.8",
+    "pytest>=9.2.0",
+    "qdrant-client>=1.20.0",
+]
+
+[project.scripts]
+product-catalog-kit = "product_catalog_kit:main"
+
+[tool.pytest.ini_options]
+pythonpath = [".", "src"]
+
+[build-system]
+requires = ["uv_build>=0.13.3,<0.14.0"]
+build-backend = "uv_build"

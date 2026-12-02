@@ -1,0 +1,8 @@
+langchain==1.0.4
+langgraph==1.0.3
+langgraph-prebuilt==1.0.8
+langchain-google-genai>=4.5.3
+qdrant-client>=1.20.0
+fastapi[standard]>=0.165.0
+dotenv>=0.9.9
+pytest>=8.0.0
