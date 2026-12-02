@@ -6,10 +6,11 @@ import json
 from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
+from langgraph.types import Command
 from qdrant_client import QdrantClient, models
 from dotenv import load_dotenv
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
-from uuid import uuid5, NAMESPACE_DNS
+from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 from product_catalog_kit.search import rank
 
@@ -54,6 +55,59 @@ def get_client(request: Request) -> QdrantClient:
 
 def get_embeddings(request: Request) -> GoogleGenerativeAIEmbeddings:
     return request.app.state.embeddings
+
+
+def get_agent(request: Request):
+    return request.app.state.agent
+
+
+class ChatRequest(BaseModel):
+    message: str
+    thread_id: str | None = None
+
+    @field_validator("message")
+    @classmethod
+    def message_not_blank(cls, message: str) -> str:
+        text = message.strip()
+        if not text:
+            raise ValueError("message is required")
+        return text
+
+
+class ChatResponse(BaseModel):
+    thread_id: str
+    status: str
+    reply: str
+    options: list[dict] | None = None
+    shortlist: list[dict] = []
+    selected_product: dict | None = None
+
+
+def message_text(message) -> str:
+    content = getattr(message, "content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                parts.append(str(block.get("text") or ""))
+        return "".join(parts)
+    return ""
+
+
+def assistant_reply(messages) -> str:
+    for message in reversed(list(messages or [])):
+        if getattr(message, "type", None) != "ai":
+            continue
+        if getattr(message, "tool_calls", None):
+            continue
+        text = message_text(message).strip()
+        if text:
+            return text
+    return ""
 
 
 @asynccontextmanager
@@ -120,6 +174,11 @@ async def lifespan(app: FastAPI):
         for product in products_with_meta
     ]
 
+    # Imported here so the tools can see this app instance.
+    from product_catalog_kit.graph.agent import build_agent
+
+    app.state.agent = build_agent()
+
     # insert into db
 
     # client.upsert(
@@ -149,6 +208,54 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/")
 def main():
     return "Works"
+
+
+@app.post("/chat", response_model=ChatResponse)
+async def chat(body: ChatRequest, agent=Depends(get_agent)):
+    thread_id = (body.thread_id or "").strip() or str(uuid4())
+    config = {"configurable": {"thread_id": thread_id}}
+
+    # A paused search is waiting for a product id. Resume it instead of
+    # starting a second turn on top of the interrupt.
+    snapshot = await agent.aget_state(config)
+    if snapshot.interrupts:
+        await agent.ainvoke(Command(resume=body.message), config)
+    else:
+        await agent.ainvoke(
+            {"messages": [{"role": "user", "content": body.message}]},
+            config,
+        )
+
+    snapshot = await agent.aget_state(config)
+    values = snapshot.values or {}
+    shortlist = values.get("shortlist") or []
+    selected = values.get("selected_product")
+
+    if snapshot.interrupts:
+        payload = snapshot.interrupts[0].value
+        question = "Which product did you mean?"
+        options = None
+        if isinstance(payload, dict):
+            question = str(payload.get("question") or payload.get("message") or question)
+            options = payload.get("options")
+        elif payload:
+            question = str(payload)
+        return ChatResponse(
+            thread_id=thread_id,
+            status="needs_clarification",
+            reply=question,
+            options=options,
+            shortlist=shortlist,
+            selected_product=selected,
+        )
+
+    return ChatResponse(
+        thread_id=thread_id,
+        status="ok",
+        reply=assistant_reply(values.get("messages")),
+        shortlist=shortlist,
+        selected_product=selected,
+    )
 
 
 @app.get("/test")

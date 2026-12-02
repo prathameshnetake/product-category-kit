@@ -1,10 +1,18 @@
-from collections.abc import Callable
+import logging
 
-from langchain.agents.middleware import ModelRequest, ModelResponse, wrap_model_call
+from langchain.agents.middleware import AgentMiddleware
+
+logger = logging.getLogger(__name__)
 
 
-@wrap_model_call
-def keep_recent_messages(request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]):
-    if len(request.messages) > 8:
-        request = request.override(messages=request.messages[-8:])
-    return handler(request)
+class LogModelCall(AgentMiddleware):
+    def wrap_model_call(self, request, handler):
+        logger.info("model call messages=%s", len(request.messages))
+        return handler(request)
+
+    async def awrap_model_call(self, request, handler):
+        logger.info("model call messages=%s", len(request.messages))
+        return await handler(request)
+
+
+log_model_call = LogModelCall()

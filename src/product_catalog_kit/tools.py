@@ -1,3 +1,4 @@
+from qdrant_client.http.models import Filter, FieldCondition, MatchValue
 import json
 from typing import Annotated
 
@@ -5,12 +6,14 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState, ToolRuntime
 from langgraph.types import Command, interrupt
-
-from catalog.service import CatalogService, ProductNotFound
-from main import app
+from main import ProductWithMeta, app, collection_name
 from product_catalog_kit.search import confident, rank
 
-catalog = CatalogService()
+
+class ProductNotFound(KeyError):
+    """Raised when a product id is not in the catalog."""
+
+
 max_tool_chars = 2000
 
 
@@ -28,6 +31,27 @@ def short_row(row):
         "name": row.get("name"),
         "score": row.get("score"),
     }
+
+
+def load_product(product_id: str) -> ProductWithMeta:
+    found = app.state.client.query_points(
+        collection_name=collection_name,
+        query_filter=Filter(
+            must=[
+                FieldCondition(
+                    key="id",
+                    match=MatchValue(value=product_id),
+                )
+            ]
+        ),
+        limit=1,
+        with_payload=True,
+        with_vectors=False,
+    )
+    point = found.points[0] if found.points else None
+    if point is None or not point.payload:
+        raise ProductNotFound(product_id)
+    return ProductWithMeta.model_construct(**point.payload)
 
 
 def save(runtime, payload, **update):
@@ -89,24 +113,20 @@ async def search_products(query: str, runtime: ToolRuntime):
 @tool
 def get_product_details(product_id: str):
     """Load one product by id, after search has selected it."""
-    try:
-        row = catalog.get_product(product_id)
-    except ProductNotFound:
-        return {"status": "error", "message": f"No product with id {product_id}."}
-
-    description = row.get("description") or ""
+    row = load_product(product_id)
+    description = row.description or ""
     if len(description) > 280:
         description = description[:277] + "..."
     return {
         "status": "ok",
-        "id": row["id"],
-        "code": str(row.get("code") or "").strip(),
-        "name": row.get("name"),
-        "category": row.get("category"),
-        "price": row.get("price"),
-        "currency": row.get("currency"),
-        "uom": row.get("uom"),
-        "stock": row.get("stock"),
+        "id": row.id,
+        "code": str(row.code or "").strip(),
+        "name": row.name,
+        "category": row.category,
+        "price": row.price,
+        "currency": row.currency,
+        "uom": row.uom,
+        "stock": row.stock,
         "description": description,
     }
 
@@ -133,14 +153,14 @@ def add_to_shortlist(
         }
 
     try:
-        row = catalog.get_product(product_id)
+        row = load_product(product_id)
     except ProductNotFound:
         return {"status": "error", "message": f"No product with id {product_id}."}
 
     item = {
-        "id": row["id"],
-        "code": str(row.get("code") or "").strip(),
-        "name": row["name"],
+        "id": row.id,
+        "code": str(row.code or "").strip(),
+        "name": row.name,
         "quantity": quantity,
     }
     return save(runtime, {"status": "added", "item": item}, shortlist=[item])

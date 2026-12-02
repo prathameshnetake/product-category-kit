@@ -2,7 +2,7 @@ from langchain.agents import create_agent
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.memory import MemorySaver
 
-from product_catalog_kit.middleware import keep_recent_messages
+from product_catalog_kit.middleware import log_model_call
 from product_catalog_kit.state import CatalogState
 from product_catalog_kit.tools import (
     add_to_shortlist,
@@ -11,7 +11,7 @@ from product_catalog_kit.tools import (
     view_shortlist,
 )
 
-model_name = "gemini-2.5-flash-lite"
+model_name = "gemini-3.5-flash-lite"
 
 system_prompt = """You help a buyer find products and keep a shortlist.
 
@@ -25,12 +25,12 @@ Call view_shortlist when they ask what they have picked.
 
 
 def build_agent():
-    model = ChatGoogleGenerativeAI(model=model_name, temperature=0)
+    model = ChatGoogleGenerativeAI(model=model_name)
     return create_agent(
         model,
         tools=[search_products, get_product_details, add_to_shortlist, view_shortlist],
         system_prompt=system_prompt,
         state_schema=CatalogState,
-        middleware=[keep_recent_messages],
+        middleware=[log_model_call],
         checkpointer=MemorySaver(),
     )

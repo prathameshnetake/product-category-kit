@@ -10,7 +10,7 @@ uv run pytest tests/test_top1.py -q
 uv run uvicorn main:app --reload
 ```
 
-The agent is `build_agent()` in `src/product_catalog_kit/graph/agent.py`. It uses `gemini-2.5-flash-lite`. A search below the confidence threshold interrupts and waits for a product id.
+The agent is `build_agent()` in `src/product_catalog_kit/graph/agent.py`. It uses `gemini-3.5-flash-lite`. A search below the confidence threshold interrupts and waits for a product id. `POST /chat` runs that agent for one conversation turn.
 
 
 
